@@ -1,0 +1,107 @@
+{
+  "dataMcpGateway": {
+    "system": {
+      "debugLevel": "info",
+      "timezone": "Europe/Berlin"
+    },
+    "server": {
+      "name": "Acme plant data",
+      "instructions": "Read-only access to the production data of Acme plant A (press line press01). The only source id is plant-a. Prefer the named queries: shift_kpis, shift_losses and shift_energy for the current shift, and oee_history for how the OEE changed over the last 2 hours. The oee measurement holds OEE and energy KPIs computed at the edge: fields with the shift_ prefix cover the current shift, the others the last 15-minute window. Percentages are 0 to 100. The press measurement holds raw machine signals.",
+      "namedQueriesAsTools": true
+    },
+    "limits": {
+      "maxRows": 500,
+      "maxResponseBytes": 60000,
+      "queryTimeoutSeconds": 30,
+      "maxTimeRangeDays": 400,
+      "maxConcurrentSources": 8,
+      "schemaCacheSeconds": 600
+    },
+    "sources": [
+      {
+        "id": "plant-a",
+        "type": "influxdb2",
+        "enabled": true,
+        "description": "Press line press01 of Acme plant A: OEE, losses and energy KPIs (measurement oee) and raw press signals (measurement press)",
+        "labels": {
+          "enterprise": "acme",
+          "site": "plant-a",
+          "area": "stamping",
+          "line": "press01"
+        },
+        "connection": {
+          "url": "http://influxdb:8086",
+          "org": "bbrorg",
+          "bucket": "acme",
+          "token": "bbrtoken"
+        },
+        "allowRawQuery": true,
+        "timeseries": {
+          "entity": "_measurement"
+        }
+      }
+    ],
+    "namedQueries": [
+      {
+        "name": "shift_kpis",
+        "description": "OEE of the current shift with availability, performance and quality (percent), good, scrap and total parts, top loss, machine state and shift start. One line per KPI.",
+        "targets": {
+          "labels": {
+            "site": "plant-a"
+          }
+        },
+        "language": "flux",
+        "query": "import \"strings\" from(bucket: \"acme\") |> range(start: -1h) |> filter(fn: (r) => r._measurement == \"oee\" and contains(value: r._field, set: [\"shift_start\", \"shift_oee\", \"shift_availability\", \"shift_performance\", \"shift_quality\", \"shift_good_count\", \"shift_scrap_count\", \"shift_total_count\", \"shift_top_loss\", \"state\"])) |> last() |> map(fn: (r) => ({kpi: strings.trimPrefix(v: r._field, prefix: \"shift_\") + \": \" + string(v: r._value)})) |> group() |> keep(columns: [\"kpi\"])",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "shift_losses",
+        "description": "Minutes lost in the current shift by cause, sorted from the largest loss to the smallest.",
+        "targets": {
+          "labels": {
+            "site": "plant-a"
+          }
+        },
+        "language": "flux",
+        "query": "import \"strings\" from(bucket: \"acme\") |> range(start: -1h) |> filter(fn: (r) => r._measurement == \"oee\" and r._field =~ /^shift_loss_/) |> last() |> group() |> sort(columns: [\"_value\"], desc: true) |> map(fn: (r) => ({loss: strings.trimSuffix(v: strings.trimPrefix(v: r._field, prefix: \"shift_loss_\"), suffix: \"_min\") + \": \" + string(v: r._value) + \" min\"})) |> keep(columns: [\"loss\"])",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "shift_energy",
+        "description": "Energy of the current shift, one line per KPI: energy_kwh (total kWh), kwh_per_good_part, idle_energy_pct (percent of energy used while not producing), power_factor, energy_cost_eur, co2_kg and avg_power_kw.",
+        "targets": {
+          "labels": {
+            "site": "plant-a"
+          }
+        },
+        "language": "flux",
+        "query": "import \"strings\" from(bucket: \"acme\") |> range(start: -1h) |> filter(fn: (r) => r._measurement == \"oee\" and contains(value: r._field, set: [\"shift_energy_kwh\", \"shift_kwh_per_good_part\", \"shift_idle_energy_pct\", \"shift_power_factor\", \"shift_energy_cost_eur\", \"shift_co2_kg\", \"shift_avg_power_kw\"])) |> last() |> map(fn: (r) => ({kpi: strings.trimPrefix(v: r._field, prefix: \"shift_\") + \": \" + string(v: r._value)})) |> group() |> keep(columns: [\"kpi\"])",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "oee_history",
+        "description": "OEE of the rolling 15-minute window over the last 2 hours, averaged every 5 minutes, with its lowest and highest value. One line per value.",
+        "targets": {
+          "labels": {
+            "site": "plant-a"
+          }
+        },
+        "language": "flux",
+        "query": "import \"math\" data = from(bucket: \"acme\") |> range(start: -2h) |> filter(fn: (r) => r._measurement == \"oee\" and r._field == \"oee\") |> aggregateWindow(every: 5m, fn: mean, createEmpty: false) |> group() lo = data |> min() |> map(fn: (r) => ({oee: \"lowest \" + string(v: r._time) + \": \" + string(v: math.round(x: r._value * 10.0) / 10.0)})) hi = data |> max() |> map(fn: (r) => ({oee: \"highest \" + string(v: r._time) + \": \" + string(v: math.round(x: r._value * 10.0) / 10.0)})) all = data |> map(fn: (r) => ({oee: string(v: r._time) + \": \" + string(v: math.round(x: r._value * 10.0) / 10.0)})) union(tables: [lo, hi, all]) |> keep(columns: [\"oee\"])",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    ]
+  }
+}

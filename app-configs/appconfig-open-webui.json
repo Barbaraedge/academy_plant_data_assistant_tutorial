@@ -1,0 +1,23 @@
+{
+  "ollamaOpenWebui": {
+    "toolServers": [
+      {
+        "id": "barbara-data-mcp",
+        "name": "Barbara Data MCP",
+        "description": "Production data of Acme plant A from the Data MCP Gateway application on this node",
+        "type": "mcp",
+        "url": "http://data-mcp:8090/mcp",
+        "authType": "bearer",
+        "key": "YOUR_DATA_MCP_TOKEN",
+        "enabled": true,
+        "enabledInChats": true,
+        "public": true
+      }
+    ],
+    "contextGuard": {
+      "enabled": true,
+      "contextTokens": 0,
+      "warnRatio": 0.6
+    }
+  }
+}
